@@ -1,0 +1,732 @@
+-- Delta / Roblox Client Script: UI Profesional + Aimlock Flotante + Contorno Azul en Objetivo + ESP Rojo/Azul + Studs + Aimbot FOV
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local CoreGui = game:GetService("CoreGui")
+
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+
+local GUI_NAME = "AimEspSuite_Delta_Pro"
+local existingGui = CoreGui:FindFirstChild(GUI_NAME)
+if existingGui then
+	existingGui:Destroy()
+end
+local existingFov = CoreGui:FindFirstChild(GUI_NAME .. "_FOV")
+if existingFov then
+	existingFov:Destroy()
+end
+
+-- Estado del script
+local State = {
+	SelectedPlayer = nil,
+	LockedTarget = nil, -- Jugador actualmente agarrado por Aimbot o Aimlock
+	AimlockEnabled = false,
+	EspEnabled = false,
+	ShowStuds = false,
+	AimbotEnabled = false,
+	BodyPart = "Head", -- "Head", "HumanoidRootPart", "UpperTorso"
+	FovRadius = 130,
+	Smoothness = 0.25,
+}
+
+local EspObjects = {}
+local AimlockDeathConn = nil
+
+-------------------------------------------------------------------------
+-- UTILIDADES VISUALES
+-------------------------------------------------------------------------
+local function addCorner(inst, radius)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, radius or 8)
+	c.Parent = inst
+	return c
+end
+
+local function addStroke(inst, color, thickness, transparency)
+	local s = Instance.new("UIStroke")
+	s.Color = color or Color3.fromRGB(55, 58, 72)
+	s.Thickness = thickness or 1
+	s.Transparency = transparency or 0
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	s.Parent = inst
+	return s
+end
+
+local function addPadding(inst, top, bottom, left, right)
+	local p = Instance.new("UIPadding")
+	p.PaddingTop = UDim.new(0, top or 8)
+	p.PaddingBottom = UDim.new(0, bottom or 8)
+	p.PaddingLeft = UDim.new(0, left or 8)
+	p.PaddingRight = UDim.new(0, right or 8)
+	p.Parent = inst
+	return p
+end
+
+-------------------------------------------------------------------------
+-- CREACIÓN DE GUI PRINCIPAL
+-------------------------------------------------------------------------
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = GUI_NAME
+ScreenGui.ResetOnSpawn = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+local parentOk = pcall(function()
+	ScreenGui.Parent = CoreGui
+end)
+if not parentOk then
+	ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+end
+
+-- Botón flotante para reabrir si se cierra el menú
+local ReopenButton = Instance.new("TextButton")
+ReopenButton.Name = "ReopenButton"
+ReopenButton.Size = UDim2.new(0, 118, 0, 34)
+ReopenButton.Position = UDim2.new(0.03, 0, 0.16, 0)
+ReopenButton.BackgroundColor3 = Color3.fromRGB(18, 19, 25)
+ReopenButton.TextColor3 = Color3.fromRGB(245, 246, 250)
+ReopenButton.Font = Enum.Font.GothamBold
+ReopenButton.TextSize = 12
+ReopenButton.Text = "OPEN PANEL"
+ReopenButton.Visible = false
+ReopenButton.Active = true
+ReopenButton.Draggable = true
+ReopenButton.Parent = ScreenGui
+addCorner(ReopenButton, 8)
+addStroke(ReopenButton, Color3.fromRGB(220, 48, 62), 1.5)
+
+-- Botón flotante movible de Aimlock (aparece al activar Aimbot FOV)
+local FloatingAimlockBtn = Instance.new("TextButton")
+FloatingAimlockBtn.Name = "FloatingAimlockButton"
+FloatingAimlockBtn.Size = UDim2.new(0, 168, 0, 44)
+FloatingAimlockBtn.Position = UDim2.new(0.68, 0, 0.72, 0)
+FloatingAimlockBtn.BackgroundColor3 = Color3.fromRGB(22, 25, 36)
+FloatingAimlockBtn.TextColor3 = Color3.fromRGB(245, 246, 250)
+FloatingAimlockBtn.Font = Enum.Font.GothamBold
+FloatingAimlockBtn.TextSize = 11
+FloatingAimlockBtn.TextWrapped = true
+FloatingAimlockBtn.Text = "AIMLOCK: OFF\nSin objetivo"
+FloatingAimlockBtn.Visible = false
+FloatingAimlockBtn.Active = true
+FloatingAimlockBtn.Draggable = true
+FloatingAimlockBtn.Parent = ScreenGui
+addCorner(FloatingAimlockBtn, 10)
+local FloatingStroke = addStroke(FloatingAimlockBtn, Color3.fromRGB(64, 130, 255), 1.8)
+
+-- Ventana principal
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "MainFrame"
+MainFrame.Size = UDim2.new(0, 304, 0, 446)
+MainFrame.Position = UDim2.new(0.04, 0, 0.16, 0)
+MainFrame.BackgroundColor3 = Color3.fromRGB(15, 16, 21)
+MainFrame.BorderSizePixel = 0
+MainFrame.Active = true
+MainFrame.Draggable = true
+MainFrame.Parent = ScreenGui
+addCorner(MainFrame, 12)
+addStroke(MainFrame, Color3.fromRGB(48, 52, 68), 1.2)
+
+local TitleBar = Instance.new("Frame")
+TitleBar.Name = "TitleBar"
+TitleBar.Size = UDim2.new(1, 0, 0, 42)
+TitleBar.BackgroundColor3 = Color3.fromRGB(22, 24, 32)
+TitleBar.BorderSizePixel = 0
+TitleBar.Parent = MainFrame
+addCorner(TitleBar, 12)
+
+local TitleCover = Instance.new("Frame")
+TitleCover.Size = UDim2.new(1, 0, 0, 12)
+TitleCover.Position = UDim2.new(0, 0, 1, -12)
+TitleCover.BackgroundColor3 = Color3.fromRGB(22, 24, 32)
+TitleCover.BorderSizePixel = 0
+TitleCover.Parent = TitleBar
+
+local AccentDot = Instance.new("Frame")
+AccentDot.Size = UDim2.new(0, 8, 0, 8)
+AccentDot.Position = UDim2.new(0, 14, 0.5, -4)
+AccentDot.BackgroundColor3 = Color3.fromRGB(225, 52, 68)
+AccentDot.BorderSizePixel = 0
+AccentDot.Parent = TitleBar
+addCorner(AccentDot, 999)
+
+local TitleLabel = Instance.new("TextLabel")
+TitleLabel.Size = UDim2.new(1, -104, 1, 0)
+TitleLabel.Position = UDim2.new(0, 28, 0, 0)
+TitleLabel.BackgroundTransparency = 1
+TitleLabel.Text = "AIMED // DELTA SUITE"
+TitleLabel.TextColor3 = Color3.fromRGB(245, 246, 250)
+TitleLabel.Font = Enum.Font.GothamBold
+TitleLabel.TextSize = 13
+TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+TitleLabel.Parent = TitleBar
+
+local MinimizeBtn = Instance.new("TextButton")
+MinimizeBtn.Name = "MinimizeBtn"
+MinimizeBtn.Size = UDim2.new(0, 28, 0, 28)
+MinimizeBtn.Position = UDim2.new(1, -66, 0.5, -14)
+MinimizeBtn.BackgroundColor3 = Color3.fromRGB(34, 37, 48)
+MinimizeBtn.TextColor3 = Color3.fromRGB(220, 224, 235)
+MinimizeBtn.Font = Enum.Font.GothamBold
+MinimizeBtn.TextSize = 15
+MinimizeBtn.Text = "-"
+MinimizeBtn.Parent = TitleBar
+addCorner(MinimizeBtn, 6)
+addStroke(MinimizeBtn, Color3.fromRGB(62, 67, 86), 1)
+
+local CloseBtn = Instance.new("TextButton")
+CloseBtn.Name = "CloseBtn"
+CloseBtn.Size = UDim2.new(0, 28, 0, 28)
+CloseBtn.Position = UDim2.new(1, -34, 0.5, -14)
+CloseBtn.BackgroundColor3 = Color3.fromRGB(145, 30, 42)
+CloseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+CloseBtn.Font = Enum.Font.GothamBold
+CloseBtn.TextSize = 13
+CloseBtn.Text = "X"
+CloseBtn.Parent = TitleBar
+addCorner(CloseBtn, 6)
+
+local ContentFrame = Instance.new("Frame")
+ContentFrame.Name = "Content"
+ContentFrame.Size = UDim2.new(1, 0, 1, -42)
+ContentFrame.Position = UDim2.new(0, 0, 0, 42)
+ContentFrame.BackgroundTransparency = 1
+ContentFrame.Parent = MainFrame
+addPadding(ContentFrame, 10, 10, 12, 12)
+
+local UIList = Instance.new("UIListLayout")
+UIList.Padding = UDim.new(0, 8)
+UIList.SortOrder = Enum.SortOrder.LayoutOrder
+UIList.Parent = ContentFrame
+
+local function makeSectionLabel(text, order)
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, 0, 0, 16)
+	lbl.LayoutOrder = order
+	lbl.BackgroundTransparency = 1
+	lbl.Text = string.upper(text)
+	lbl.TextColor3 = Color3.fromRGB(145, 152, 172)
+	lbl.Font = Enum.Font.GothamBold
+	lbl.TextSize = 10
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.Parent = ContentFrame
+	return lbl
+end
+
+local function makeToggleButton(text, order, callback)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, 0, 0, 32)
+	btn.LayoutOrder = order
+	btn.BackgroundColor3 = Color3.fromRGB(24, 26, 35)
+	btn.TextColor3 = Color3.fromRGB(235, 238, 246)
+	btn.Font = Enum.Font.GothamSemibold
+	btn.TextSize = 12
+	btn.Text = text .. "   •   OFF"
+	btn.Parent = ContentFrame
+	addCorner(btn, 7)
+	local stroke = addStroke(btn, Color3.fromRGB(48, 52, 68), 1)
+
+	local active = false
+	local function applyVisual(state)
+		active = state
+		btn.Text = text .. (active and "   •   ON" or "   •   OFF")
+		btn.BackgroundColor3 = active and Color3.fromRGB(168, 32, 46) or Color3.fromRGB(24, 26, 35)
+		stroke.Color = active and Color3.fromRGB(235, 72, 88) or Color3.fromRGB(48, 52, 68)
+	end
+
+	btn.MouseButton1Click:Connect(function()
+		local nextState = not active
+		applyVisual(nextState)
+		callback(nextState)
+	end)
+
+	return btn, applyVisual
+end
+
+local setAimlockUi -- Declarada antes para sincronizar menú y botón flotante
+
+local function setAimlockState(enabled)
+	if enabled and not State.SelectedPlayer then
+		State.AimlockEnabled = false
+		if setAimlockUi then setAimlockUi(false) end
+		return
+	end
+
+	State.AimlockEnabled = enabled
+	if setAimlockUi then
+		setAimlockUi(enabled)
+	end
+
+	if not enabled then
+		if AimlockDeathConn then
+			AimlockDeathConn:Disconnect()
+			AimlockDeathConn = nil
+		end
+	else
+		bindTargetDeathWatcher()
+	end
+end
+
+FloatingAimlockBtn.MouseButton1Click:Connect(function()
+	setAimlockState(not State.AimlockEnabled)
+end)
+
+makeSectionLabel("Modulos principales", 1)
+
+local _, setAimlockUiRef = makeToggleButton("Aimlock x Jugador", 2, function(v)
+	setAimlockState(v)
+end)
+setAimlockUi = setAimlockUiRef
+
+makeToggleButton("ESP Rojo", 3, function(v)
+	State.EspEnabled = v
+end)
+
+makeToggleButton("Distancia (Studs)", 4, function(v)
+	State.ShowStuds = v
+end)
+
+makeToggleButton("Aimbot FOV Blanco", 5, function(v)
+	State.AimbotEnabled = v
+	FloatingAimlockBtn.Visible = v
+end)
+
+makeSectionLabel("Parte del cuerpo (1 activa)", 6)
+
+local BodyFrame = Instance.new("Frame")
+BodyFrame.Size = UDim2.new(1, 0, 0, 32)
+BodyFrame.LayoutOrder = 7
+BodyFrame.BackgroundColor3 = Color3.fromRGB(22, 24, 32)
+BodyFrame.Parent = ContentFrame
+addCorner(BodyFrame, 7)
+addStroke(BodyFrame, Color3.fromRGB(45, 49, 64), 1)
+addPadding(BodyFrame, 3, 3, 4, 4)
+
+local bodyLayout = Instance.new("UIListLayout")
+bodyLayout.FillDirection = Enum.FillDirection.Horizontal
+bodyLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+bodyLayout.Padding = UDim.new(0, 6)
+bodyLayout.Parent = BodyFrame
+
+local bodyParts = {
+	{ label = "Cabeza", part = "Head" },
+	{ label = "Torso", part = "HumanoidRootPart" },
+	{ label = "Pecho", part = "UpperTorso" },
+}
+
+local bodyButtons = {}
+for _, info in ipairs(bodyParts) do
+	local b = Instance.new("TextButton")
+	b.Size = UDim2.new(0.32, 0, 1, 0)
+	b.BackgroundColor3 = (State.BodyPart == info.part) and Color3.fromRGB(58, 108, 214) or Color3.fromRGB(32, 35, 46)
+	b.TextColor3 = Color3.fromRGB(245, 246, 250)
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 11
+	b.Text = info.label
+	b.Parent = BodyFrame
+	addCorner(b, 5)
+
+	table.insert(bodyButtons, { button = b, part = info.part })
+
+	b.MouseButton1Click:Connect(function()
+		State.BodyPart = info.part
+		for _, item in ipairs(bodyButtons) do
+			item.button.BackgroundColor3 = (item.part == State.BodyPart)
+				and Color3.fromRGB(58, 108, 214)
+				or Color3.fromRGB(32, 35, 46)
+		end
+	end)
+end
+
+local TargetInfoLabel = Instance.new("TextLabel")
+TargetInfoLabel.Size = UDim2.new(1, 0, 0, 18)
+TargetInfoLabel.LayoutOrder = 8
+TargetInfoLabel.BackgroundTransparency = 1
+TargetInfoLabel.Text = "OBJETIVO: NINGUNO"
+TargetInfoLabel.TextColor3 = Color3.fromRGB(115, 175, 255)
+TargetInfoLabel.Font = Enum.Font.GothamBold
+TargetInfoLabel.TextSize = 11
+TargetInfoLabel.TextXAlignment = Enum.TextXAlignment.Left
+TargetInfoLabel.Parent = ContentFrame
+
+local PlayerListFrame = Instance.new("ScrollingFrame")
+PlayerListFrame.Name = "PlayerList"
+PlayerListFrame.Size = UDim2.new(1, 0, 0, 122)
+PlayerListFrame.LayoutOrder = 9
+PlayerListFrame.BackgroundColor3 = Color3.fromRGB(20, 22, 30)
+PlayerListFrame.BorderSizePixel = 0
+PlayerListFrame.ScrollBarThickness = 3
+PlayerListFrame.ScrollBarImageColor3 = Color3.fromRGB(64, 130, 255)
+PlayerListFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+PlayerListFrame.Parent = ContentFrame
+addCorner(PlayerListFrame, 8)
+addStroke(PlayerListFrame, Color3.fromRGB(45, 49, 64), 1)
+addPadding(PlayerListFrame, 6, 6, 6, 6)
+
+local playerLayout = Instance.new("UIListLayout")
+playerLayout.Padding = UDim.new(0, 5)
+playerLayout.Parent = PlayerListFrame
+
+local minimized = false
+MinimizeBtn.MouseButton1Click:Connect(function()
+	minimized = not minimized
+	ContentFrame.Visible = not minimized
+	MainFrame.Size = minimized and UDim2.new(0, 304, 0, 42) or UDim2.new(0, 304, 0, 446)
+	MinimizeBtn.Text = minimized and "+" or "-"
+end)
+
+CloseBtn.MouseButton1Click:Connect(function()
+	MainFrame.Visible = false
+	ReopenButton.Position = MainFrame.Position
+	ReopenButton.Visible = true
+end)
+
+ReopenButton.MouseButton1Click:Connect(function()
+	ReopenButton.Visible = false
+	MainFrame.Position = ReopenButton.Position
+	MainFrame.Visible = true
+end)
+
+-------------------------------------------------------------------------
+-- FOV CÍRCULO BLANCO + PUNTO NEGRO CENTRAL
+-------------------------------------------------------------------------
+local FovGui = Instance.new("ScreenGui")
+FovGui.Name = GUI_NAME .. "_FOV"
+FovGui.ResetOnSpawn = false
+FovGui.IgnoreGuiInset = true
+FovGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+local fovOk = pcall(function()
+	FovGui.Parent = CoreGui
+end)
+if not fovOk then
+	FovGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+end
+
+local FovCircle = Instance.new("Frame")
+FovCircle.Name = "WhiteFovRing"
+FovCircle.AnchorPoint = Vector2.new(0.5, 0.5)
+FovCircle.Position = UDim2.fromScale(0.5, 0.5)
+FovCircle.Size = UDim2.fromOffset(State.FovRadius * 2, State.FovRadius * 2)
+FovCircle.BackgroundTransparency = 1
+FovCircle.Visible = false
+FovCircle.Parent = FovGui
+addCorner(FovCircle, 999)
+
+local FovStroke = Instance.new("UIStroke")
+FovStroke.Color = Color3.fromRGB(255, 255, 255)
+FovStroke.Thickness = 2
+FovStroke.Parent = FovCircle
+
+local AimPointDot = Instance.new("Frame")
+AimPointDot.Name = "BlackAimPoint"
+AimPointDot.AnchorPoint = Vector2.new(0.5, 0.5)
+AimPointDot.Position = UDim2.fromScale(0.5, 0.5)
+AimPointDot.Size = UDim2.fromOffset(8, 8)
+AimPointDot.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+AimPointDot.BorderSizePixel = 0
+AimPointDot.Visible = false
+AimPointDot.Parent = FovGui
+addCorner(AimPointDot, 999)
+
+-------------------------------------------------------------------------
+-- LÓGICA DE OBJETIVO ÚNICO Y MUERTE AUTOMÁTICA
+-------------------------------------------------------------------------
+function bindTargetDeathWatcher()
+	if AimlockDeathConn then
+		AimlockDeathConn:Disconnect()
+		AimlockDeathConn = nil
+	end
+
+	local target = State.SelectedPlayer
+	if not target or not target.Character then
+		return
+	end
+
+	local hum = target.Character:FindFirstChildOfClass("Humanoid")
+	if hum then
+		AimlockDeathConn = hum.Died:Connect(function()
+			setAimlockState(false)
+		end)
+	end
+end
+
+local function selectSinglePlayer(plr)
+	if State.SelectedPlayer == plr then
+		State.SelectedPlayer = nil
+		setAimlockState(false)
+		TargetInfoLabel.Text = "OBJETIVO: NINGUNO"
+	else
+		State.SelectedPlayer = plr
+		TargetInfoLabel.Text = "OBJETIVO: " .. string.upper(plr.Name)
+		if State.AimlockEnabled then
+			bindTargetDeathWatcher()
+		end
+	end
+	refreshPlayerList()
+end
+
+function refreshPlayerList()
+	for _, child in ipairs(PlayerListFrame:GetChildren()) do
+		if child:IsA("TextButton") then
+			child:Destroy()
+		end
+	end
+
+	local count = 0
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer then
+			count += 1
+			local row = Instance.new("TextButton")
+			row.Size = UDim2.new(1, -6, 0, 28)
+			row.Font = Enum.Font.GothamSemibold
+			row.TextSize = 11
+			row.TextColor3 = Color3.fromRGB(242, 244, 248)
+
+			local isSelected = (State.SelectedPlayer == plr)
+			row.BackgroundColor3 = isSelected and Color3.fromRGB(36, 92, 215) or Color3.fromRGB(30, 33, 44)
+			row.Text = (isSelected and "[LOCK] " or "") .. plr.DisplayName .. " (@" .. plr.Name .. ")"
+			row.Parent = PlayerListFrame
+			addCorner(row, 6)
+			addStroke(row, isSelected and Color3.fromRGB(115, 175, 255) or Color3.fromRGB(52, 57, 75), 1)
+
+			row.MouseButton1Click:Connect(function()
+				selectSinglePlayer(plr)
+			end)
+		end
+	end
+
+	PlayerListFrame.CanvasSize = UDim2.new(0, 0, 0, math.max(0, count * 33))
+end
+
+-------------------------------------------------------------------------
+-- ESP ROJO / CONTORNO AZUL EN OBJETIVO + STUDS DE DISTANCIA
+-------------------------------------------------------------------------
+local function clearEspForPlayer(plr)
+	local data = EspObjects[plr]
+	if data then
+		if data.Highlight then data.Highlight:Destroy() end
+		if data.Billboard then data.Billboard:Destroy() end
+		EspObjects[plr] = nil
+	end
+end
+
+local function ensureEspForPlayer(plr, char)
+	if plr == LocalPlayer or not char then return end
+	local root = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Head")
+	if not root then return end
+
+	if not EspObjects[plr] then
+		local hl = Instance.new("Highlight")
+		hl.Name = "EspHighlight"
+		hl.FillColor = Color3.fromRGB(255, 0, 0)
+		hl.OutlineColor = Color3.fromRGB(255, 70, 70)
+		hl.FillTransparency = 0.45
+		hl.OutlineTransparency = 0
+		hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+		hl.Parent = char
+
+		local bb = Instance.new("BillboardGui")
+		bb.Name = "StudsBillboard"
+		bb.Size = UDim2.new(0, 130, 0, 24)
+		bb.StudsOffset = Vector3.new(0, 3.2, 0)
+		bb.AlwaysOnTop = true
+		bb.Adornee = root
+		bb.Parent = char
+
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(1, 0, 1, 0)
+		lbl.BackgroundTransparency = 1
+		lbl.TextColor3 = Color3.fromRGB(255, 75, 75)
+		lbl.TextStrokeTransparency = 0.2
+		lbl.Font = Enum.Font.GothamBold
+		lbl.TextSize = 12
+		lbl.Text = ""
+		lbl.Parent = bb
+
+		EspObjects[plr] = {
+			Highlight = hl,
+			Billboard = bb,
+			Label = lbl,
+		}
+	else
+		local d = EspObjects[plr]
+		if d.Highlight.Parent ~= char then
+			d.Highlight.Parent = char
+		end
+		if d.Billboard.Parent ~= char then
+			d.Billboard.Parent = char
+			d.Billboard.Adornee = root
+		end
+	end
+end
+
+local function updateEsp()
+	local myChar = LocalPlayer.Character
+	local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+	local blueColor = Color3.fromRGB(45, 135, 255)
+	local redColor = Color3.fromRGB(255, 45, 55)
+
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer then
+			local char = plr.Character
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			local root = char and (char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Head"))
+			local isLockedTarget = (State.LockedTarget == plr)
+
+			if char and hum and hum.Health > 0 and root and (State.EspEnabled or isLockedTarget) then
+				ensureEspForPlayer(plr, char)
+				local d = EspObjects[plr]
+				if d then
+					d.Highlight.Enabled = true
+					if isLockedTarget then
+						-- Contorno azul; si el ESP también está activo, el relleno también es azul
+						d.OutlineColor = blueColor
+						d.Highlight.OutlineColor = blueColor
+						d.Highlight.FillColor = State.EspEnabled and blueColor or redColor
+						d.Highlight.FillTransparency = State.EspEnabled and 0.42 or 0.85
+					else
+						d.Highlight.FillColor = redColor
+						d.Highlight.OutlineColor = Color3.fromRGB(255, 85, 85)
+						d.Highlight.FillTransparency = 0.45
+					end
+
+					if State.ShowStuds and myRoot then
+						local dist = math.floor((myRoot.Position - root.Position).Magnitude)
+						d.Billboard.Enabled = true
+						d.Label.TextColor3 = isLockedTarget and Color3.fromRGB(110, 185, 255) or Color3.fromRGB(255, 85, 85)
+						d.Label.Text = plr.Name .. " [" .. dist .. " st]"
+					else
+						d.Billboard.Enabled = false
+					end
+				end
+			else
+				local d = EspObjects[plr]
+				if d then
+					d.Highlight.Enabled = false
+					d.Billboard.Enabled = false
+				end
+			end
+		end
+	end
+end
+
+-------------------------------------------------------------------------
+-- RESOLUCIÓN DE PARTE DEL CUERPO Y APUNTADO
+-------------------------------------------------------------------------
+local function getTargetPart(char)
+	if not char then return nil end
+	if State.BodyPart == "UpperTorso" then
+		return char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso") or char:FindFirstChild("HumanoidRootPart")
+	end
+	return char:FindFirstChild(State.BodyPart) or char:FindFirstChild("HumanoidRootPart")
+end
+
+local function aimAtWorldPosition(worldPos)
+	local currentCf = Camera.CFrame
+	local desiredCf = CFrame.lookAt(currentCf.Position, worldPos)
+	Camera.CFrame = currentCf:Lerp(desiredCf, State.Smoothness)
+end
+
+local function updateAimSystems()
+	local viewportCenter = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
+
+	FovCircle.Visible = State.AimbotEnabled
+	FovCircle.Position = UDim2.fromOffset(viewportCenter.X, viewportCenter.Y)
+	FovCircle.Size = UDim2.fromOffset(State.FovRadius * 2, State.FovRadius * 2)
+
+	local aimDotPos = viewportCenter
+	local hasAimPoint = false
+	State.LockedTarget = nil
+
+	if State.AimlockEnabled then
+		local target = State.SelectedPlayer
+		local char = target and target.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		local part = getTargetPart(char)
+
+		if not target or not target.Parent or not char or not hum or hum.Health <= 0 or not part then
+			setAimlockState(false)
+		else
+			State.LockedTarget = target
+			aimAtWorldPosition(part.Position)
+			local screenPt, onScreen = Camera:WorldToViewportPoint(part.Position)
+			if onScreen then
+				aimDotPos = Vector2.new(screenPt.X, screenPt.Y)
+				hasAimPoint = true
+			end
+		end
+	end
+
+	if State.AimbotEnabled and not State.AimlockEnabled then
+		local bestPlayer = nil
+		local bestPart = nil
+		local bestDist = State.FovRadius
+
+		for _, plr in ipairs(Players:GetPlayers()) do
+			if plr ~= LocalPlayer then
+				local char = plr.Character
+				local hum = char and char:FindFirstChildOfClass("Humanoid")
+				local part = getTargetPart(char)
+
+				if char and hum and hum.Health > 0 and part then
+					local screenPt, onScreen = Camera:WorldToViewportPoint(part.Position)
+					if onScreen then
+						local screenVec = Vector2.new(screenPt.X, screenPt.Y)
+						local distFromCenter = (screenVec - viewportCenter).Magnitude
+						if distFromCenter <= bestDist then
+							bestDist = distFromCenter
+							bestPart = part
+							bestPlayer = plr
+						end
+					end
+				end
+			end
+		end
+
+		if bestPart and bestPlayer then
+			State.LockedTarget = bestPlayer
+			aimAtWorldPosition(bestPart.Position)
+			local screenPt, onScreen = Camera:WorldToViewportPoint(bestPart.Position)
+			if onScreen then
+				aimDotPos = Vector2.new(screenPt.X, screenPt.Y)
+				hasAimPoint = true
+			end
+		end
+	end
+
+	AimPointDot.Visible = (State.AimbotEnabled or State.AimlockEnabled) and hasAimPoint
+	AimPointDot.Position = UDim2.fromOffset(aimDotPos.X, aimDotPos.Y)
+	updateFloatingAimlockLabel()
+end
+
+-------------------------------------------------------------------------
+-- EVENTOS Y BUCLE PRINCIPAL
+-------------------------------------------------------------------------
+Players.PlayerAdded:Connect(function(plr)
+	refreshPlayerList()
+	plr.CharacterAdded:Connect(function(char)
+		if State.SelectedPlayer == plr and State.AimlockEnabled then
+			bindTargetDeathWatcher()
+		end
+	end)
+end)
+
+Players.PlayerRemoving:Connect(function(plr)
+	clearEspForPlayer(plr)
+	if State.SelectedPlayer == plr then
+		State.SelectedPlayer = nil
+		setAimlockState(false)
+		TargetInfoLabel.Text = "OBJETIVO: NINGUNO"
+	end
+	if State.LockedTarget == plr then
+		State.LockedTarget = nil
+	end
+	refreshPlayerList()
+end)
+
+refreshPlayerList()
+
+RunService.RenderStepped:Connect(function()
+	updateEsp()
+	updateAimSystems()
+end)
